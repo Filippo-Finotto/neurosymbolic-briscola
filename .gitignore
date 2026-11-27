@@ -1,0 +1,21 @@
+# Ambienti virtuali e cache Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Dataset locali (non vanno su GitHub)
+data/
+*.csv
+
+# Grafici e checkpoint generati dai training
+models/*.png
+*_checkpoint.pt
+
+# IDE e file di sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
