@@ -655,7 +655,10 @@ with tab_play:
             f"Ultima mano — Tu: **{card_label(lt['human'])}** | "
             f"IA: **{card_label(lt['ai'])}** → **{lt['winner']} (+{lt['points']} pt)**"
         )
-        st.success(msg) if lt["human_won"] else st.warning(msg)
+        if lt["human_won"]:
+            st.success(msg)
+        else:
+            st.warning(msg)
 
     st.divider()
 
