@@ -5,6 +5,8 @@ import os
 import random
 import secrets
 import sqlite3
+import threading
+import time
 import pandas as pd
 import streamlit as st
 
@@ -50,6 +52,12 @@ def _get_database_url() -> str | None:
     except Exception:
         pass
     return os.environ.get("DATABASE_URL")
+
+
+@st.cache_resource
+def get_z3_lock() -> threading.Lock:
+    """Serializza le chiamate al contesto globale C++ di Z3 tra thread Streamlit."""
+    return threading.Lock()
 
 
 # ===========================================================================
@@ -196,8 +204,42 @@ class StatsDB:
 
 
 # ===========================================================================
-#  CARTE SVG STILE TREVIGIANO (ORIGINALI, FORMATO STRETTO ~1:2)
+#  CSS ANIMAZIONI & CARTE SVG STILE TREVIGIANO
 # ===========================================================================
+
+ANIMATION_CSS = """
+<style>
+@keyframes dealCard {
+  0% { opacity: 0; transform: translateY(-45px) scale(0.82) rotate(-6deg); }
+  100% { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); }
+}
+@keyframes dropSecondCard {
+  0% { opacity: 0; transform: translate(28px, -38px) scale(1.08) rotate(12deg); }
+  100% { opacity: 1; transform: translate(0, 0) scale(1) rotate(5deg); }
+}
+@keyframes slideLeadCard {
+  0% { opacity: 0; transform: translateY(-34px) scale(0.92); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes drawFromDeck {
+  0% { opacity: 0; transform: translate(45px, -25px) scale(0.86) rotate(8deg); }
+  100% { opacity: 1; transform: translate(0, 0) scale(1) rotate(0deg); }
+}
+@keyframes pilePulse {
+  0% { transform: scale(1); box-shadow: 0 0 0 rgba(234,179,8,0); }
+  50% { transform: scale(1.05); box-shadow: 0 0 18px rgba(234,179,8,0.55); }
+  100% { transform: scale(1); box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
+}
+.anim-deal-0 { animation: dealCard 0.42s ease-out both; animation-delay: 0.00s; }
+.anim-deal-1 { animation: dealCard 0.42s ease-out both; animation-delay: 0.14s; }
+.anim-deal-2 { animation: dealCard 0.42s ease-out both; animation-delay: 0.28s; }
+.anim-lead   { animation: slideLeadCard 0.35s ease-out both; }
+.anim-drop2  { animation: dropSecondCard 0.42s cubic-bezier(.22,1,.36,1) both; }
+.anim-draw   { animation: drawFromDeck 0.45s ease-out both; }
+.anim-pile   { animation: pilePulse 0.8s ease-in-out 1; }
+</style>
+"""
+
 
 def card_points(card: str) -> int:
     return VALORI[card.split("_")[0]][0]
@@ -254,42 +296,43 @@ def render_center_art(rank: str, suit: str, color: str) -> str:
         if suit in ("Spade", "Bastoni") and n in (2, 4, 6):
             pairs = n // 2
             rows_html = ""
-            sz = 26 if n <= 4 else 22
+            sz = 24 if n <= 4 else 20
             for _ in range(pairs):
                 rows_html += (
                     f'<div style="display:flex;justify-content:center;gap:2px;margin:-4px 0;">'
                     f'{suit_svg(suit, sz, 28)}{suit_svg(suit, sz, -28)}</div>'
                 )
-            return f'<div style="display:flex;flex-direction:column;justify-content:center;align-items:center;min-height:112px;">{rows_html}</div>'
+            return f'<div style="display:flex;flex-direction:column;justify-content:center;align-items:center;min-height:96px;">{rows_html}</div>'
 
         cols = 2 if n >= 4 else 1
-        sz = 19 if n >= 6 else (22 if n >= 4 else 25)
+        sz = 18 if n >= 6 else (20 if n >= 4 else 24)
         icons = "".join(f"<div>{suit_svg(suit, sz)}</div>" for _ in range(n))
         return (
             f'<div style="display:grid;grid-template-columns:repeat({cols},auto);'
-            f'justify-content:center;align-items:center;gap:3px 8px;min-height:112px;">{icons}</div>'
+            f'justify-content:center;align-items:center;gap:3px 7px;min-height:96px;">{icons}</div>'
         )
 
     if rank == "Asso":
         return (
-            f'<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:112px;">'
-            f'{suit_svg(suit, 52)}'
-            f'<div style="margin-top:6px;padding:1px 8px;border:1px solid {color};border-radius:4px;'
-            f'font-size:9px;font-weight:800;letter-spacing:1.2px;color:{color};background:#ffffffcc;">ASSO</div></div>'
+            f'<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:96px;">'
+            f'{suit_svg(suit, 46)}'
+            f'<div style="margin-top:5px;padding:1px 7px;border:1px solid {color};border-radius:4px;'
+            f'font-size:9px;font-weight:800;letter-spacing:1.1px;color:{color};background:#ffffffcc;">ASSO</div></div>'
         )
 
     badge = "RE" if rank == "Re" else ("CAVALLO" if rank == "Cavallo" else "FANTE")
     emblem = "♛" if rank == "Re" else ("♞" if rank == "Cavallo" else "⚔")
     return (
-        f'<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:112px;'
-        f'border:1px solid {color}44;border-radius:6px;padding:6px 4px;width:82%;margin:0 auto;background:#ffffffbb;">'
-        f'<div style="font-size:20px;line-height:1;color:{color};">{emblem}</div>'
-        f'<div style="margin:5px 0;">{suit_svg(suit, 30)}</div>'
-        f'<div style="font-size:9px;font-weight:800;letter-spacing:0.9px;color:{color};">{badge}</div></div>'
+        f'<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:96px;'
+        f'border:1px solid {color}44;border-radius:6px;padding:5px 3px;width:84%;margin:0 auto;background:#ffffffbb;">'
+        f'<div style="font-size:18px;line-height:1;color:{color};">{emblem}</div>'
+        f'<div style="margin:4px 0;">{suit_svg(suit, 26)}</div>'
+        f'<div style="font-size:8.5px;font-weight:800;letter-spacing:0.8px;color:{color};">{badge}</div></div>'
     )
 
 
-def render_card_html(card: str, seme_briscola: str, subtitle: str = "") -> str:
+def render_card_inner(card: str, seme_briscola: str, width_px: int = 104,
+                      show_caption: bool = True, extra_style: str = "", anim_cls: str = "") -> str:
     rank, suit = card.split("_")
     pts = card_points(card)
     sc = SUIT_COLORS[suit]
@@ -297,45 +340,131 @@ def render_card_html(card: str, seme_briscola: str, subtitle: str = "") -> str:
     is_trump = suit == seme_briscola
 
     border = f"2.5px solid {sc['primary']}" if is_trump else "1.5px solid #94a3b8"
-    shadow = f"0 4px 12px {sc['primary']}33" if is_trump else "0 3px 8px rgba(15,23,42,0.10)"
+    shadow = f"0 4px 12px {sc['primary']}33" if is_trump else "0 3px 8px rgba(15,23,42,0.14)"
     trump_tag = (
-        f'<div style="font-size:9px;font-weight:800;color:#fff;background:{sc["primary"]};'
-        f'border-radius:999px;padding:1px 7px;display:inline-block;margin-top:3px;">BRISCOLA</div>'
-        if is_trump else '<div style="height:18px;"></div>'
+        f'<div style="font-size:8.5px;font-weight:800;color:#fff;background:{sc["primary"]};'
+        f'border-radius:999px;padding:1px 6px;display:inline-block;margin-top:2px;">BRISCOLA</div>'
+        if is_trump else ""
     )
-    sub_html = f'<div style="font-size:11px;color:#64748b;font-weight:600;margin-bottom:4px;text-align:center;">{subtitle}</div>' if subtitle else ""
+    cap = (
+        f'<div style="text-align:center;margin-top:3px;">'
+        f'<div style="font-size:10.5px;font-weight:700;color:#1e293b;line-height:1.15;">{rank} di {suit}</div>'
+        f'<div style="font-size:9.5px;color:#64748b;">{pts} pt</div>'
+        f'{trump_tag}</div>'
+        if show_caption else ""
+    )
 
     return (
-        f'{sub_html}'
-        f'<div style="max-width:112px;margin:0 auto;background:{sc["bg"]};border:{border};border-radius:8px;padding:5px;box-shadow:{shadow};">'
-        f'<div style="border:1px solid {sc["primary"]}88;border-radius:5px;padding:5px 4px;'
-        f'min-height:196px;display:flex;flex-direction:column;justify-content:space-between;background:#fffdf6;">'
-        f'<div style="display:flex;justify-content:space-between;align-items:center;font-weight:800;color:{sc["primary"]};font-size:12px;">'
-        f'<span>{short}</span><span>{suit_svg(suit, 13)}</span></div>'
+        f'<div class="{anim_cls}" style="width:{width_px}px;background:{sc["bg"]};border:{border};'
+        f'border-radius:8px;padding:4px;box-shadow:{shadow};{extra_style}">'
+        f'<div style="border:1px solid {sc["primary"]}88;border-radius:5px;padding:4px 3px;'
+        f'min-height:172px;display:flex;flex-direction:column;justify-content:space-between;background:#fffdf6;">'
+        f'<div style="display:flex;justify-content:space-between;align-items:center;font-weight:800;color:{sc["primary"]};font-size:11px;">'
+        f'<span>{short}</span><span>{suit_svg(suit, 12)}</span></div>'
         f'{render_center_art(rank, suit, sc["primary"])}'
-        f'<div style="display:flex;justify-content:space-between;align-items:center;font-weight:800;color:{sc["primary"]};font-size:12px;">'
-        f'<span>{suit_svg(suit, 13)}</span><span>{short}</span></div>'
-        f'</div>'
-        f'<div style="text-align:center;margin-top:4px;">'
-        f'<div style="font-size:11px;font-weight:700;color:#1e293b;">{rank} di {suit}</div>'
-        f'<div style="font-size:10px;color:#64748b;">{pts} punti</div>'
-        f'{trump_tag}</div></div>'
+        f'<div style="display:flex;justify-content:space-between;align-items:center;font-weight:800;color:{sc["primary"]};font-size:11px;">'
+        f'<span>{suit_svg(suit, 12)}</span><span>{short}</span></div>'
+        f'</div>{cap}</div>'
     )
 
 
-def render_back_html(n_cards: int) -> str:
-    backs = "".join(
-        '<div style="width:36px;height:74px;border-radius:5px;border:1.5px solid #f8fafc;'
-        'background:repeating-linear-gradient(45deg,#1e3a8a,#1e3a8a 4px,#1d4ed8 4px,#1d4ed8 8px);'
-        'box-shadow:0 2px 5px rgba(0,0,0,0.22);display:inline-block;margin:0 -7px;"></div>'
-        for _ in range(n_cards)
-    ) or '<span style="color:#64748b;">—</span>'
+def render_card_html(card: str, seme_briscola: str, subtitle: str = "", anim_cls: str = "") -> str:
+    sub_html = f'<div style="font-size:11px;color:#64748b;font-weight:600;margin-bottom:4px;text-align:center;">{subtitle}</div>' if subtitle else ""
+    inner = render_card_inner(card, seme_briscola, width_px=108, show_caption=True, extra_style="margin:0 auto;", anim_cls=anim_cls)
+    return f'{sub_html}{inner}'
+
+
+def render_deck_and_briscola(briscola_card: str, seme_briscola: str, deck_len: int) -> str:
+    """Mostra il mazzo coperto con la Briscola che spunta mezza sotto al mazzo."""
+    if deck_len == 0:
+        return (
+            '<div style="font-size:11px;color:#64748b;font-weight:600;margin-bottom:6px;text-align:center;">Mazzo</div>'
+            '<div style="width:150px;margin:0 auto;min-height:190px;border:1.5px dashed #cbd5e1;border-radius:10px;'
+            'display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:12px;text-align:center;">'
+            'Mazzo esaurito<br>(ultime mani)</div>'
+        )
+
+    # Briscola ruotata mezza sotto il mazzo (z-index 1) + mazzo coperto sopra (z-index 2)
+    bris_mini = render_card_inner(
+        briscola_card, seme_briscola, width_px=86, show_caption=False,
+        extra_style="transform:rotate(90deg);transform-origin:center center;"
+    )
+    rank, suit = briscola_card.split("_")
     return (
-        f'<div style="font-size:11px;color:#64748b;font-weight:600;margin-bottom:4px;text-align:center;">Mano dell\'IA</div>'
-        f'<div style="max-width:128px;margin:0 auto;min-height:228px;display:flex;flex-direction:column;'
-        f'align-items:center;justify-content:center;border:1.5px solid #cbd5e1;border-radius:8px;background:#f8fafc;padding:10px;">'
-        f'<div style="display:flex;justify-content:center;align-items:center;">{backs}</div>'
-        f'<div style="font-size:12px;color:#475569;margin-top:14px;font-weight:600;">{n_cards} carte</div></div>'
+        '<div style="font-size:11px;color:#64748b;font-weight:600;margin-bottom:4px;text-align:center;">Mazzo &amp; Briscola</div>'
+        '<div style="position:relative;width:195px;height:195px;margin:0 auto;display:flex;align-items:center;">'
+        f'<div style="position:absolute;left:78px;top:6px;z-index:1;">{bris_mini}</div>'
+        '<div style="position:absolute;left:12px;top:14px;z-index:2;width:96px;height:168px;border-radius:8px;'
+        'border:2px solid #f8fafc;background:repeating-linear-gradient(45deg,#1e3a8a,#1e3a8a 5px,#1d4ed8 5px,#1d4ed8 10px);'
+        'box-shadow:3px 4px 10px rgba(0,0,0,0.32), 6px 6px 0 #cbd5e1, 8px 8px 0 #94a3b8;'
+        'display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;">'
+        f'<div style="font-size:22px;font-weight:800;background:#0f172acc;padding:2px 10px;border-radius:999px;">{deck_len}</div>'
+        '<div style="font-size:10px;margin-top:4px;background:#0f172acc;padding:1px 7px;border-radius:999px;">nel mazzo</div>'
+        '</div></div>'
+        f'<div style="text-align:center;font-size:10.5px;color:#475569;font-weight:600;margin-top:2px;">Briscola: {rank} di {suit}</div>'
+    )
+
+
+def render_table_overlapped(first_card: str, second_card: str, first_who: str,
+                            seme_briscola: str, punti: int, human_won: bool) -> str:
+    """Mostra le due carte della mano una sopra l'altra sfasate sul tavolo."""
+    c1 = render_card_inner(
+        first_card, seme_briscola, width_px=98, show_caption=True,
+        extra_style="transform:rotate(-5deg);position:relative;z-index:1;"
+    )
+    c2 = render_card_inner(
+        second_card, seme_briscola, width_px=98, show_caption=True,
+        extra_style="margin-left:-34px;margin-top:16px;position:relative;z-index:2;",
+        anim_cls="anim-drop2"
+    )
+    second_who = "IA" if first_who == "Tu" else "Tu"
+    badge_bg = "#15803d" if human_won else "#b91c1c"
+    badge_txt = f"🏆 Prendi tu (+{punti} pt)" if human_won else f"🤖 Prende l'IA (+{punti} pt)"
+    return (
+        f'<div style="font-size:11px;color:#64748b;font-weight:600;margin-bottom:4px;text-align:center;">'
+        f'{first_who} vs {second_who}</div>'
+        f'<div style="display:flex;justify-content:center;align-items:flex-start;min-height:225px;padding-top:4px;">{c1}{c2}</div>'
+        f'<div style="text-align:center;margin-top:6px;">'
+        f'<span style="background:{badge_bg};color:#fff;font-size:11.5px;font-weight:700;padding:4px 12px;border-radius:999px;">'
+        f'{badge_txt}</span></div>'
+    )
+
+
+def render_pile_badge(label: str, n_cards: int, points: int, pulse: bool = False) -> str:
+    cls = "anim-pile" if pulse else ""
+    stack = (
+        '<div style="width:46px;height:66px;border-radius:6px;border:2px solid #f8fafc;'
+        'background:repeating-linear-gradient(45deg,#334155,#334155 4px,#475569 4px,#475569 8px);'
+        'box-shadow:2px 2px 0 #cbd5e1, 4px 4px 0 #94a3b8;margin:0 auto;"></div>'
+        if n_cards > 0 else
+        '<div style="width:46px;height:66px;border-radius:6px;border:1.5px dashed #cbd5e1;margin:0 auto;"></div>'
+    )
+    return (
+        f'<div class="{cls}" style="border:1px solid #e2e8f0;border-radius:10px;padding:8px;background:#f8fafc;text-align:center;">'
+        f'<div style="font-size:11px;font-weight:700;color:#475569;margin-bottom:6px;">{label}</div>'
+        f'{stack}'
+        f'<div style="font-size:11px;color:#1e293b;margin-top:8px;"><b>{n_cards}</b> carte • <b>{points}</b> pt</div>'
+        f'</div>'
+    )
+
+
+def render_opp_hand_html(n_cards: int, deal_anim: bool = False, draw_anim: bool = False) -> str:
+    backs = []
+    for i in range(n_cards):
+        cls = ""
+        if deal_anim:
+            cls = f"anim-deal-{min(i, 2)}"
+        elif draw_anim and i == n_cards - 1:
+            cls = "anim-draw"
+        backs.append(
+            f'<div class="{cls}" style="width:40px;height:76px;border-radius:6px;border:2px solid #f8fafc;'
+            'background:repeating-linear-gradient(45deg,#1e3a8a,#1e3a8a 4px,#1d4ed8 4px,#1d4ed8 8px);'
+            'box-shadow:0 2px 6px rgba(0,0,0,0.22);display:inline-block;margin:0 3px;"></div>'
+        )
+    backs_html = "".join(backs) if backs else '<span style="color:#64748b;font-size:12px;">Nessuna carta</span>'
+    return (
+        f'<div style="font-size:11px;color:#64748b;font-weight:600;margin-bottom:4px;text-align:center;">Mano dell\'IA ({n_cards})</div>'
+        f'<div style="display:flex;justify-content:center;align-items:center;min-height:86px;">{backs_html}</div>'
     )
 
 
@@ -344,33 +473,37 @@ def render_back_html(n_cards: int) -> str:
 # ===========================================================================
 
 def build_agent(agent_key: str, seme_briscola: str):
-    if agent_key == "symbolic":
-        return BriscolaLogic(seme_briscola)
-    if agent_key == "mlp":
-        return NeuroLogicEngine(seme_briscola, os.path.join("models", "briscola_mlp_best.pt"))
-    return SeqNeuroLogicEngine(seme_briscola, os.path.join("models", "briscola_transformer_v2_best.pt"))
+    with get_z3_lock():
+        if agent_key == "symbolic":
+            return BriscolaLogic(seme_briscola)
+        if agent_key == "mlp":
+            return NeuroLogicEngine(seme_briscola, os.path.join("models", "briscola_mlp_best.pt"))
+        return SeqNeuroLogicEngine(seme_briscola, os.path.join("models", "briscola_transformer_v2_best.pt"))
 
 
 def ai_play_lead():
     game = st.session_state.game
     ai_kb = st.session_state.ai_kb
-    if hasattr(ai_kb, "aggiorna_punteggi"):
-        ai_kb.aggiorna_punteggi(game.opponent_points, game.player_points, sono_di_mano=True)
-    m_ai = ai_kb.get_best_move(game.opponent_hand, None, len(game.deck), deck_reale=game.deck)
-    game.opponent_hand.remove(m_ai)
-    ai_kb.ia_plays_card(m_ai)
+    with get_z3_lock():
+        if hasattr(ai_kb, "aggiorna_punteggi"):
+            ai_kb.aggiorna_punteggi(game.opponent_points, game.player_points, sono_di_mano=True)
+        m_ai = ai_kb.get_best_move(game.opponent_hand, None, len(game.deck), deck_reale=game.deck)
+        game.opponent_hand.remove(m_ai)
+        ai_kb.ia_plays_card(m_ai)
     st.session_state.ai_lead_card = m_ai
+    st.session_state.ai_lead_anim = True
 
 
 def init_game(agent_label: str, starter_mode: str):
     game = BriscolaGame()
     ai_kb = build_agent(AGENTS[agent_label], game.seme_briscola)
 
-    if hasattr(ai_kb, "reset_history"):
-        ai_kb.reset_history()
-    for c in game.opponent_hand:
-        ai_kb.add_my_card(c)
-    ai_kb.set_briscola_card(game.briscola_card)
+    with get_z3_lock():
+        if hasattr(ai_kb, "reset_history"):
+            ai_kb.reset_history()
+        for c in game.opponent_hand:
+            ai_kb.add_my_card(c)
+        ai_kb.set_briscola_card(game.briscola_card)
 
     if starter_mode == "Umano":
         leader = 1
@@ -384,76 +517,121 @@ def init_game(agent_label: str, starter_mode: str):
     st.session_state.agent_label = agent_label
     st.session_state.leader = leader
     st.session_state.ai_lead_card = None
+    st.session_state.pending_resolution = None
     st.session_state.last_trick = None
     st.session_state.trick_log = []
     st.session_state.game_over = False
     st.session_state.match_saved = False
+    st.session_state.human_pile_cards = 0
+    st.session_state.ai_pile_cards = 0
+    st.session_state.deal_anim = True
+    st.session_state.draw_anim = False
+    st.session_state.ai_lead_anim = False
+    st.session_state.pile_pulse = None
 
     if leader == 2:
         ai_play_lead()
 
 
-def play_human_card(human_card: str, db: StatsDB):
+def play_human_card(human_card: str):
     game = st.session_state.game
     ai_kb = st.session_state.ai_kb
     leader = st.session_state.leader
 
-    if leader == 1:
-        m_u = human_card
-        game.player_hand.remove(m_u)
-        ai_kb.opponent_plays_card(m_u)
+    with get_z3_lock():
+        if leader == 1:
+            m_u = human_card
+            game.player_hand.remove(m_u)
+            ai_kb.opponent_plays_card(m_u)
 
-        if hasattr(ai_kb, "aggiorna_punteggi"):
-            ai_kb.aggiorna_punteggi(game.opponent_points, game.player_points, sono_di_mano=False)
-        m_ia = ai_kb.get_best_move(game.opponent_hand, m_u, len(game.deck), deck_reale=game.deck)
-        game.opponent_hand.remove(m_ia)
-        ai_kb.ia_plays_card(m_ia)
+            if hasattr(ai_kb, "aggiorna_punteggi"):
+                ai_kb.aggiorna_punteggi(game.opponent_points, game.player_points, sono_di_mano=False)
+            m_ia = ai_kb.get_best_move(game.opponent_hand, m_u, len(game.deck), deck_reale=game.deck)
+            game.opponent_hand.remove(m_ia)
+            ai_kb.ia_plays_card(m_ia)
 
-        esito = game.evaluate_turn(m_u, m_ia)
-        punti = game.get_card_points(m_u) + game.get_card_points(m_ia)
-        ai_kb.analyze_opponent_move(m_u, m_ia, 1, punti)
-        human_won = (esito == 1)
-    else:
-        m_ia = st.session_state.ai_lead_card
-        m_u = human_card
-        game.player_hand.remove(m_u)
-        ai_kb.opponent_plays_card(m_u)
+            esito = game.evaluate_turn(m_u, m_ia)
+            punti = game.get_card_points(m_u) + game.get_card_points(m_ia)
+            ai_kb.analyze_opponent_move(m_u, m_ia, 1, punti)
+            human_won = (esito == 1)
+            first_card, second_card, first_who = m_u, m_ia, "Tu"
+        else:
+            m_ia = st.session_state.ai_lead_card
+            m_u = human_card
+            game.player_hand.remove(m_u)
+            ai_kb.opponent_plays_card(m_u)
 
-        esito = game.evaluate_turn(m_ia, m_u)
-        punti = game.get_card_points(m_ia) + game.get_card_points(m_u)
-        ai_kb.analyze_opponent_move(m_u, m_ia, 2, punti)
-        human_won = (esito == 2)
-        st.session_state.ai_lead_card = None
+            esito = game.evaluate_turn(m_ia, m_u)
+            punti = game.get_card_points(m_ia) + game.get_card_points(m_u)
+            ai_kb.analyze_opponent_move(m_u, m_ia, 2, punti)
+            human_won = (esito == 2)
+            first_card, second_card, first_who = m_ia, m_u, "IA"
+            st.session_state.ai_lead_card = None
+
+    new_leader = 1 if human_won else 2
+    st.session_state.pending_resolution = {
+        "first_card": first_card,
+        "second_card": second_card,
+        "first_who": first_who,
+        "human_card": m_u,
+        "ai_card": m_ia,
+        "punti": punti,
+        "human_won": human_won,
+        "new_leader": new_leader,
+    }
+
+
+def finalize_pending_resolution(db: StatsDB):
+    pr = st.session_state.pending_resolution
+    if not pr:
+        return
+
+    game = st.session_state.game
+    ai_kb = st.session_state.ai_kb
+    punti = pr["punti"]
+    human_won = pr["human_won"]
+    new_leader = pr["new_leader"]
 
     if human_won:
         game.player_points += punti
-        new_leader = 1
+        st.session_state.human_pile_cards += 2
+        st.session_state.pile_pulse = "human"
         winner_label = "Hai vinto la mano"
     else:
         game.opponent_points += punti
-        new_leader = 2
+        st.session_state.ai_pile_cards += 2
+        st.session_state.pile_pulse = "ai"
         winner_label = "L'IA vince la mano"
 
     st.session_state.leader = new_leader
     st.session_state.last_trick = {
-        "human": m_u, "ai": m_ia, "points": punti,
-        "winner": winner_label, "human_won": human_won,
+        "human": pr["human_card"],
+        "ai": pr["ai_card"],
+        "points": punti,
+        "winner": winner_label,
+        "human_won": human_won,
     }
     st.session_state.trick_log.append(
-        f"Mano {len(st.session_state.trick_log) + 1}: Tu `{m_u}` vs IA `{m_ia}` → **{winner_label}** (+{punti} pt)"
+        f"Mano {len(st.session_state.trick_log) + 1}: Tu `{pr['human_card']}` vs IA `{pr['ai_card']}` → **{winner_label}** (+{punti} pt)"
     )
 
+    drew = False
     if len(game.deck) > 0:
-        if len(game.deck) == 2:
-            ai_kb.track_last_card(new_leader)
-        if new_leader == 1:
-            u, a = game.deck.pop(0), game.deck.pop(0)
-        else:
-            a, u = game.deck.pop(0), game.deck.pop(0)
-        game.player_hand.append(u)
-        game.opponent_hand.append(a)
-        ai_kb.add_my_card(a)
-        ai_kb.reset_behavioral_knowledge()
+        drew = True
+        with get_z3_lock():
+            if len(game.deck) == 2:
+                ai_kb.track_last_card(new_leader)
+            if new_leader == 1:
+                u, a = game.deck.pop(0), game.deck.pop(0)
+            else:
+                a, u = game.deck.pop(0), game.deck.pop(0)
+            game.player_hand.append(u)
+            game.opponent_hand.append(a)
+            ai_kb.add_my_card(a)
+            ai_kb.reset_behavioral_knowledge()
+
+    st.session_state.draw_anim = drew
+    st.session_state.pending_resolution = None
 
     if len(game.player_hand) == 0:
         st.session_state.game_over = True
@@ -485,7 +663,7 @@ def render_auth_screen(db: StatsDB):
         with st.form("login_form"):
             username = st.text_input("Username")
             password = st.text_input("Password", type="password")
-            submitted = st.form_submit_button("Entra", type="primary", use_container_width=True)
+            submitted = st.form_submit_button("Entra", type="primary", width="stretch")
         if submitted:
             user = db.authenticate(username, password)
             if user:
@@ -503,7 +681,7 @@ def render_auth_screen(db: StatsDB):
                 EXPERIENCE_LEVELS,
                 index=1,
             )
-            reg_sub = st.form_submit_button("Crea account", type="primary", use_container_width=True)
+            reg_sub = st.form_submit_button("Crea account", type="primary", width="stretch")
         if reg_sub:
             ok, msg = db.register_user(new_user, new_pass, exp_level)
             if ok:
@@ -567,7 +745,7 @@ def render_stats_tab(db: StatsDB, user: dict):
         )
         by_agent["Tuo_Winrate_%"] = (by_agent["Vittorie"] / by_agent["Partite"] * 100).round(1)
         by_agent["Tuoi_Punti_Medi"] = by_agent["Tuoi_Punti_Medi"].round(1)
-        st.dataframe(by_agent, use_container_width=True, hide_index=True)
+        st.dataframe(by_agent, width="stretch", hide_index=True)
 
     st.divider()
     st.subheader("🌍 Winrate Storico Globale dell'IA contro Umani")
@@ -586,15 +764,15 @@ def render_stats_tab(db: StatsDB, user: dict):
     g3.metric("Pareggi Globali", g_draws)
 
     st.markdown("**Winrate dell'IA per agente (Totale)**")
-    st.dataframe(_summarize_ai_stats(adf, ["agent_name"]), use_container_width=True, hide_index=True)
+    st.dataframe(_summarize_ai_stats(adf, ["agent_name"]), width="stretch", hide_index=True)
 
     st.markdown("**Winrate dell'IA per livello di esperienza umano**")
-    st.dataframe(_summarize_ai_stats(adf, ["experience_level"]), use_container_width=True, hide_index=True)
+    st.dataframe(_summarize_ai_stats(adf, ["experience_level"]), width="stretch", hide_index=True)
 
     st.markdown("**Dettaglio per agente e livello di esperienza**")
     st.dataframe(
         _summarize_ai_stats(adf, ["agent_name", "experience_level"]),
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 
@@ -604,6 +782,7 @@ def render_stats_tab(db: StatsDB, user: dict):
 # ===========================================================================
 
 st.set_page_config(page_title="Briscola Neuro-Simbolica", page_icon="🃏", layout="centered")
+st.markdown(ANIMATION_CSS, unsafe_allow_html=True)
 
 @st.cache_resource
 def get_db() -> StatsDB:
@@ -620,9 +799,13 @@ user = st.session_state.user
 with st.sidebar:
     st.markdown(f"**Giocatore:** {user['username']}")
     st.caption(f"Livello: {user['experience_level']}")
-    if st.button("Esci", use_container_width=True):
+    if st.button("Esci", width="stretch"):
         st.session_state.user = None
-        for k in ("game", "ai_kb", "ai_lead_card", "last_trick", "trick_log", "game_over", "match_saved"):
+        for k in (
+            "game", "ai_kb", "ai_lead_card", "pending_resolution",
+            "last_trick", "trick_log", "game_over", "match_saved",
+            "human_pile_cards", "ai_pile_cards",
+        ):
             st.session_state.pop(k, None)
         st.rerun()
 
@@ -630,7 +813,7 @@ with st.sidebar:
     st.header("Impostazioni partita")
     selected_agent = st.selectbox("Avversario IA", list(AGENTS.keys()), index=0)
     starter_mode = st.radio("Chi inizia?", ["Umano", "IA", "Casuale"], index=0, horizontal=True)
-    if st.button("🔄 Nuova Partita", use_container_width=True, type="primary"):
+    if st.button("🔄 Nuova Partita", width="stretch", type="primary"):
         init_game(selected_agent, starter_mode)
         st.rerun()
 
@@ -642,42 +825,63 @@ tab_play, tab_stats = st.tabs(["🎮 Partita", "📊 Statistiche"])
 
 with tab_play:
     game = st.session_state.game
+    pr = st.session_state.pending_resolution
+    deal_anim = st.session_state.get("deal_anim", False)
+    draw_anim = st.session_state.get("draw_anim", False)
+    ai_lead_anim = st.session_state.get("ai_lead_anim", False)
+    pulse_who = st.session_state.get("pile_pulse")
 
-    col_s1, col_s2, col_s3 = st.columns(3)
-    col_s1.metric("Tuoi Punti", game.player_points)
-    col_s2.metric("Punti IA", game.opponent_points)
-    col_s3.metric("Carte nel Mazzo", len(game.deck))
     st.caption(f"Avversario attivo: **{st.session_state.agent_label}**")
 
-    if st.session_state.last_trick:
-        lt = st.session_state.last_trick
-        msg = (
-            f"Ultima mano — Tu: **{card_label(lt['human'])}** | "
-            f"IA: **{card_label(lt['ai'])}** → **{lt['winner']} (+{lt['points']} pt)**"
+    # Riga superiore: Mano IA + Mucchio prese IA
+    top_l, top_r = st.columns([2, 1])
+    with top_l:
+        st.markdown(
+            render_opp_hand_html(len(game.opponent_hand), deal_anim=deal_anim, draw_anim=draw_anim),
+            unsafe_allow_html=True,
         )
-        if lt["human_won"]:
-            st.success(msg)
-        else:
-            st.warning(msg)
+    with top_r:
+        st.markdown(
+            render_pile_badge("Mucchio IA", st.session_state.ai_pile_cards, game.opponent_points, pulse=(pulse_who == "ai")),
+            unsafe_allow_html=True,
+        )
 
     st.divider()
 
-    col_t1, col_t2, col_t3 = st.columns(3)
+    # Centro tavolo: Mazzo+Briscola | Carte sul tavolo | Mucchio prese Tuo
+    col_t1, col_t2, col_t3 = st.columns([1.15, 1.35, 0.9])
     with col_t1:
-        st.markdown(render_card_html(game.briscola_card, game.seme_briscola, subtitle="Briscola in tavola"), unsafe_allow_html=True)
+        st.markdown(render_deck_and_briscola(game.briscola_card, game.seme_briscola, len(game.deck)), unsafe_allow_html=True)
+
     with col_t2:
-        if st.session_state.ai_lead_card:
-            st.markdown(render_card_html(st.session_state.ai_lead_card, game.seme_briscola, subtitle="L'IA ha giocato"), unsafe_allow_html=True)
+        if pr is not None:
+            st.markdown(
+                render_table_overlapped(
+                    pr["first_card"], pr["second_card"], pr["first_who"],
+                    game.seme_briscola, pr["punti"], pr["human_won"]
+                ),
+                unsafe_allow_html=True,
+            )
+        elif st.session_state.ai_lead_card:
+            cls = "anim-lead" if ai_lead_anim else ""
+            st.markdown(
+                render_card_html(st.session_state.ai_lead_card, game.seme_briscola, subtitle="L'IA ha giocato", anim_cls=cls),
+                unsafe_allow_html=True,
+            )
         else:
             st.markdown(
                 '<div style="font-size:11px;color:#64748b;font-weight:600;margin-bottom:4px;text-align:center;">Tavolo</div>'
-                '<div style="max-width:112px;margin:0 auto;min-height:228px;border:1.5px dashed #cbd5e1;border-radius:8px;'
+                '<div style="max-width:118px;margin:0 auto;min-height:195px;border:1.5px dashed #cbd5e1;border-radius:10px;'
                 'display:flex;align-items:center;justify-content:center;text-align:center;color:#64748b;padding:10px;font-size:12px;">'
                 'Tocca a te aprire la mano</div>',
                 unsafe_allow_html=True,
             )
+
     with col_t3:
-        st.markdown(render_back_html(len(game.opponent_hand)), unsafe_allow_html=True)
+        st.markdown(
+            render_pile_badge("Il tuo mucchio", st.session_state.human_pile_cards, game.player_points, pulse=(pulse_who == "human")),
+            unsafe_allow_html=True,
+        )
 
     st.divider()
 
@@ -694,21 +898,43 @@ with tab_play:
             init_game(selected_agent, starter_mode)
             st.rerun()
     else:
-        prompt = "L'IA è di mano: scegli con quale carta rispondere" if st.session_state.ai_lead_card else "Sei di mano: scegli una carta da giocare"
-        st.subheader(prompt)
+        if pr is not None:
+            st.caption("Raccolta della mano in corso...")
+        elif st.session_state.ai_lead_card:
+            st.subheader("L'IA è di mano: scegli con quale carta rispondere")
+        else:
+            st.subheader("Sei di mano: scegli una carta da giocare")
 
-        cols = st.columns(len(game.player_hand))
-        for idx, card in enumerate(game.player_hand):
-            with cols[idx]:
-                st.markdown(render_card_html(card, game.seme_briscola), unsafe_allow_html=True)
-                if st.button("Gioca", key=f"play_{idx}_{card}", use_container_width=True):
-                    play_human_card(card, db)
-                    st.rerun()
+        if game.player_hand:
+            cols = st.columns(len(game.player_hand))
+            for idx, card in enumerate(game.player_hand):
+                cls = ""
+                if deal_anim:
+                    cls = f"anim-deal-{min(idx, 2)}"
+                elif draw_anim and idx == len(game.player_hand) - 1:
+                    cls = "anim-draw"
+                with cols[idx]:
+                    st.markdown(render_card_html(card, game.seme_briscola, anim_cls=cls), unsafe_allow_html=True)
+                    if st.button("Gioca", key=f"play_{idx}_{card}", width="stretch", disabled=(pr is not None)):
+                        play_human_card(card)
+                        st.rerun()
 
     if st.session_state.trick_log:
         with st.expander(f"Storico mani ({len(st.session_state.trick_log)})"):
             for line in reversed(st.session_state.trick_log):
                 st.markdown(f"- {line}")
 
+    # Resetta i flag animazione one-shot dopo il render
+    st.session_state.deal_anim = False
+    st.session_state.draw_anim = False
+    st.session_state.ai_lead_anim = False
+    st.session_state.pile_pulse = None
+
 with tab_stats:
     render_stats_tab(db, user)
+
+# Dopo aver mostrato le 2 carte sfasate sul tavolo per 1.5s, raccoglie la mano e pesca
+if st.session_state.pending_resolution is not None:
+    time.sleep(1.5)
+    finalize_pending_resolution(db)
+    st.rerun()
