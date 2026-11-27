@@ -4,3 +4,5 @@ pandas>=2.0.0
 z3-solver>=4.12.0
 matplotlib>=3.7.0
 tqdm>=4.65.0
+streamlit>=1.30.0
+psycopg2-binary>=2.9.6
