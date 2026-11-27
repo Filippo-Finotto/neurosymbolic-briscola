@@ -3,6 +3,8 @@
 Bachelor's Thesis in Artificial Intelligence and Data Analytics — University of Trieste (A.Y. 2025–2026)  
 **Author:** Filippo Finotto | **Supervisor:** Prof.ssa Tatjana Petrov
 
+🎮 **Live Web App:** [Play against the AI on Streamlit](https://neurosymbolic-briscola.streamlit.app)
+
 ## Overview
 
 Hybrid neuro-symbolic decision-making framework for two-player **Briscola**:
@@ -13,6 +15,7 @@ Hybrid neuro-symbolic decision-making framework for two-player **Briscola**:
 ## Structure
 
 ```text
+├── app.py                               # Streamlit web app (Play vs AI + user/global stats)
 ├── main.py                              # Interactive CLI (Human vs AI)
 ├── requirements.txt
 ├── src/
@@ -52,9 +55,15 @@ pip install -r requirements.txt
 ## Usage
 
 ### Play against the AI
-```bash
-python main.py
-```
+- **Online:** [neurosymbolic-briscola.streamlit.app](https://neurosymbolic-briscola.streamlit.app)
+- **Web App (local):**
+  ```bash
+  python -m streamlit run app.py
+  ```
+- **CLI (local):**
+  ```bash
+  python main.py
+  ```
 
 ### Run Experiments
 ```bash

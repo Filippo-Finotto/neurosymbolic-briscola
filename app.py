@@ -935,6 +935,6 @@ with tab_stats:
 
 # Dopo aver mostrato le 2 carte sfasate sul tavolo per 1.5s, raccoglie la mano e pesca
 if st.session_state.pending_resolution is not None:
-    time.sleep(1.5)
+    time.sleep(1)
     finalize_pending_resolution(db)
     st.rerun()
