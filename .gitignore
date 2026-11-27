@@ -19,3 +19,7 @@ models/*.png
 .DS_Store
 Thumbs.db
 desktop.ini
+
+
+.streamlit/secrets.toml
+*.db

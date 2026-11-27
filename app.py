@@ -195,98 +195,6 @@ class StatsDB:
         return pd.DataFrame(rows, columns=["experience_level", "agent_name", "human_points", "ai_points", "outcome"])
 
 
-class StatsDB:
-    def __init__(self, db_path: str = DB_PATH):
-        self.db_path = db_path
-        self._init_tables()
-
-    def _conn(self):
-        return sqlite3.connect(self.db_path, check_same_thread=False)
-
-    def _init_tables(self):
-        with self._conn() as conn:
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS users (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    username TEXT UNIQUE NOT NULL,
-                    password_hash TEXT NOT NULL,
-                    experience_level TEXT NOT NULL,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS matches (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id INTEGER NOT NULL,
-                    experience_level TEXT NOT NULL,
-                    agent_name TEXT NOT NULL,
-                    human_points INTEGER NOT NULL,
-                    ai_points INTEGER NOT NULL,
-                    outcome TEXT NOT NULL,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    FOREIGN KEY (user_id) REFERENCES users (id)
-                )
-            """)
-
-    def register_user(self, username: str, password: str, experience_level: str):
-        username = username.strip()
-        if len(username) < 3:
-            return False, "Lo username deve avere almeno 3 caratteri."
-        if len(password) < 4:
-            return False, "La password deve avere almeno 4 caratteri."
-        try:
-            with self._conn() as conn:
-                conn.execute(
-                    "INSERT INTO users (username, password_hash, experience_level) VALUES (?, ?, ?)",
-                    (username, hash_password(password), experience_level),
-                )
-            return True, "Registrazione completata!"
-        except sqlite3.IntegrityError:
-            return False, "Username già registrato. Scegline un altro o accedi."
-
-    def authenticate(self, username: str, password: str):
-        with self._conn() as conn:
-            row = conn.execute(
-                "SELECT id, username, password_hash, experience_level FROM users WHERE username = ?",
-                (username.strip(),),
-            ).fetchone()
-        if row and verify_password(password, row[2]):
-            return {"id": row[0], "username": row[1], "experience_level": row[3]}
-        return None
-
-    def record_match(self, user_id: int, experience_level: str, agent_name: str,
-                     human_points: int, ai_points: int):
-        if human_points > ai_points:
-            outcome = "human_win"
-        elif ai_points > human_points:
-            outcome = "ai_win"
-        else:
-            outcome = "draw"
-        with self._conn() as conn:
-            conn.execute(
-                """INSERT INTO matches
-                   (user_id, experience_level, agent_name, human_points, ai_points, outcome)
-                   VALUES (?, ?, ?, ?, ?, ?)""",
-                (user_id, experience_level, agent_name, human_points, ai_points, outcome),
-            )
-
-    def get_user_matches_df(self, user_id: int) -> pd.DataFrame:
-        with self._conn() as conn:
-            return pd.read_sql_query(
-                "SELECT agent_name, human_points, ai_points, outcome, created_at "
-                "FROM matches WHERE user_id = ? ORDER BY id DESC",
-                conn,
-                params=(user_id,),
-            )
-
-    def get_all_matches_df(self) -> pd.DataFrame:
-        with self._conn() as conn:
-            return pd.read_sql_query(
-                "SELECT experience_level, agent_name, human_points, ai_points, outcome FROM matches",
-                conn,
-            )
-
-
 # ===========================================================================
 #  CARTE SVG STILE TREVIGIANO (ORIGINALI, FORMATO STRETTO ~1:2)
 # ===========================================================================
@@ -320,7 +228,6 @@ def suit_svg(suit: str, size: int = 22, angle: int = 0) -> str:
             '<path d="M18,51 H46 L49,57 H15 Z" fill="#f59e0b" stroke="#7f1d1d" stroke-width="2"/></svg>'
         )
     if suit == "Spade":
-        # Spada lunga diritta stile veneto/trevigiano
         return (
             f'<svg width="{size}" height="{size}" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">'
             f'<g{rot}>'
@@ -331,7 +238,6 @@ def suit_svg(suit: str, size: int = 22, angle: int = 0) -> str:
             '<circle cx="32" cy="58" r="3.5" fill="#fbbf24" stroke="#78350f" stroke-width="1.5"/>'
             '</g></svg>'
         )
-    # Bastoni: bastone diritto cilindrico con fasce ornamentali
     return (
         f'<svg width="{size}" height="{size}" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">'
         f'<g{rot}>'
@@ -345,7 +251,6 @@ def suit_svg(suit: str, size: int = 22, angle: int = 0) -> str:
 def render_center_art(rank: str, suit: str, color: str) -> str:
     if rank in RANK_COUNT:
         n = RANK_COUNT[rank]
-        # Per Spade/Bastoni su numeri pari usiamo inclinazione incrociata stile trevigiano
         if suit in ("Spade", "Bastoni") and n in (2, 4, 6):
             pairs = n // 2
             rows_html = ""
@@ -699,6 +604,7 @@ def render_stats_tab(db: StatsDB, user: dict):
 # ===========================================================================
 
 st.set_page_config(page_title="Briscola Neuro-Simbolica", page_icon="🃏", layout="centered")
+
 @st.cache_resource
 def get_db() -> StatsDB:
     return StatsDB(db_url=_get_database_url())
